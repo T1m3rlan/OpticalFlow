@@ -1,7 +1,7 @@
-"""MSP v1 (Betaflight): кути й висота з польотного контролера.
+"""MSP (Betaflight): один UART між Pi і польотним контролером.
 
-Pi підключається до USB польотного контролера (VCP) — MSP там увімкнений
-завжди, окремий UART не потрібен.
+Pi опитує кути й висоту (MSP v1) і тим самим каналом надсилає «GPS»
+(MSP v2, MSP2_SENSOR_GPS; у Betaflight — gps_provider = MSP).
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ from .timebase import now
 
 MSP_ATTITUDE = 108
 MSP_ALTITUDE = 109
+MSP2_SENSOR_GPS = 0x1F03
 
 
 def encode_request(cmd: int, payload: bytes = b"") -> bytes:
@@ -26,6 +27,20 @@ def encode_request(cmd: int, payload: bytes = b"") -> bytes:
     for b in payload:
         checksum ^= b
     return b"$M<" + bytes([len(payload), cmd]) + payload + bytes([checksum])
+
+
+def crc8_dvb_s2(data: bytes, crc: int = 0) -> int:
+    for b in data:
+        crc ^= b
+        for _ in range(8):
+            crc = ((crc << 1) ^ 0xD5) & 0xFF if crc & 0x80 else (crc << 1) & 0xFF
+    return crc
+
+
+def encode_v2(cmd: int, payload: bytes = b"") -> bytes:
+    """Кадр MSP v2 від Pi до FC: $X< прапорець, команда, довжина, дані, CRC8 DVB-S2."""
+    head = struct.pack("<BHH", 0, cmd, len(payload))
+    return b"$X<" + head + payload + bytes([crc8_dvb_s2(head + payload)])
 
 
 class MspParser:
@@ -125,6 +140,7 @@ class MspLink(threading.Thread):
         self._lock = threading.Lock()
         self._history = AttitudeHistory()
         self._alt: tuple[float, float] | None = None
+        self._pending_gps: bytes | None = None
         self._running = threading.Event()
         self.timeouts = 0
 
@@ -140,6 +156,11 @@ class MspLink(threading.Thread):
             if self._alt is None or t - self._alt[0] > max_age:
                 return None
             return self._alt[1]
+
+    def send_gps(self, payload: bytes) -> None:
+        """Дані MSP2_SENSOR_GPS; відправляються з потоку обміну (порт — один)."""
+        with self._lock:
+            self._pending_gps = payload
 
     def stop(self) -> None:
         self._running.clear()
@@ -164,6 +185,11 @@ class MspLink(threading.Thread):
         self._running.set()
         i = 0
         while self._running.is_set():
+            with self._lock:
+                gps, self._pending_gps = self._pending_gps, None
+            if gps is not None:
+                # Відповіді не чекаємо; підтвердження FC ($X>) парсер пропустить.
+                self._ser.write(encode_v2(MSP2_SENSOR_GPS, gps))
             t_req = now()
             p = self._request(MSP_ATTITUDE)
             if p is not None and len(p) >= 6:

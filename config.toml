@@ -33,7 +33,8 @@ coast_max_s = 5.0          # продовжувати позицію за шви
 
 [gps]
 enabled = true
-port = "/dev/serial0"       # GPIO14/15 → UART GPS на польотному контролері
+protocol = "msp"            # "msp": той самий UART, що й [msp]; "nmea": окремий порт нижче
+port = "/dev/ttyUSB0"       # лише для "nmea"
 baudrate = 115200
 rate_hz = 10.0
 home_lat = 50.0
@@ -42,7 +43,7 @@ home_alt_m = 150.0
 
 [msp]
 enabled = true
-port = "/dev/ttyACM0"       # USB польотного контролера
+port = "/dev/serial0"       # GPIO14/15 → UART польотного контролера з MSP
 max_age_s = 0.3
 
 [log]

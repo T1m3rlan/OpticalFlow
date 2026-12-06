@@ -69,7 +69,10 @@ class NavConfig:
 @dataclass
 class GpsConfig:
     enabled: bool = True
-    port: str = "/dev/serial0"
+    # "msp" — тим самим UART, що й телеметрія (Betaflight: gps_provider = MSP);
+    # "nmea" — окремий порт з функцією GPS (тоді port/baudrate нижче).
+    protocol: str = "msp"
+    port: str = "/dev/ttyUSB0"
     baudrate: int = 115200
     rate_hz: float = 10.0
     # Точка відліку: «координати» місця, де увімкнули систему.
@@ -81,8 +84,8 @@ class GpsConfig:
 @dataclass
 class MspConfig:
     enabled: bool = True
-    # USB польотного контролера (VCP), підключений до USB-порту Pi.
-    port: str = "/dev/ttyACM0"
+    # UART Pi (GPIO14/15) → UART польотного контролера з увімкненим MSP.
+    port: str = "/dev/serial0"
     baudrate: int = 115200
     # Висота опитується кожне N-те опитування, кути — щоразу.
     slow_poll_every: int = 3
@@ -133,6 +136,10 @@ def load_config(path: str | Path | None = None) -> Config:
             _apply(cfg, tomllib.load(f))
     if cfg.camera.rotation not in (0, 90, 180, 270):
         raise ValueError("camera.rotation має бути 0, 90, 180 або 270")
+    if cfg.gps.protocol not in ("msp", "nmea"):
+        raise ValueError('gps.protocol має бути "msp" або "nmea"')
+    if cfg.gps.enabled and cfg.gps.protocol == "msp" and not cfg.msp.enabled:
+        raise ValueError('gps.protocol = "msp" потребує msp.enabled = true')
     if cfg.nav.height_source not in ("fc", "fixed"):
         raise ValueError('nav.height_source має бути "fc" або "fixed"')
     return cfg

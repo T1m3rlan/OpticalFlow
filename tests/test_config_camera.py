@@ -42,3 +42,15 @@ def test_pick_sensor_mode_prefers_full_fov():
     ]
     assert pick_sensor_mode(modes, 30)["size"] == (1640, 1232)
     assert pick_sensor_mode(modes, 60)["size"] == (640, 480)
+
+
+def test_gps_protocol_validation(tmp_path):
+    p = tmp_path / "c.toml"
+    p.write_text('[gps]\nprotocol = "ubx"\n')
+    with pytest.raises(ValueError):
+        load_config(p)
+    p.write_text('[gps]\nprotocol = "msp"\n[msp]\nenabled = false\n')
+    with pytest.raises(ValueError):
+        load_config(p)
+    p.write_text('[gps]\nprotocol = "nmea"\n[msp]\nenabled = false\n')
+    assert load_config(p).gps.protocol == "nmea"

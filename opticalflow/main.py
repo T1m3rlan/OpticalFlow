@@ -63,11 +63,19 @@ def run(cfg: Config, bench: bool, video: str | None) -> None:
 
         link = MspLink(cfg.msp.port, cfg.msp.baudrate, cfg.msp.slow_poll_every)
         link.start()
+    gps_serial = None
     if not bench and cfg.gps.enabled:
         from .gps_out import GpsOutput
 
         g = cfg.gps
-        gps = GpsOutput(g.port, g.baudrate, g.home_lat, g.home_lon, g.home_alt_m)
+        if g.protocol == "msp":
+            write = link.send_gps
+        else:
+            import serial
+
+            gps_serial = serial.Serial(g.port, g.baudrate, timeout=0, write_timeout=0)
+            write = gps_serial.write
+        gps = GpsOutput(write, g.protocol, g.home_lat, g.home_lon, g.home_alt_m)
 
     log_file = writer = None
     if cfg.log.csv_path:
@@ -125,8 +133,8 @@ def run(cfg: Config, bench: bool, video: str | None) -> None:
         cam.close()
         if link:
             link.stop()
-        if gps:
-            gps.close()
+        if gps_serial:
+            gps_serial.close()
         if log_file:
             log_file.close()
 
