@@ -1,0 +1,51 @@
+# Оптична навігація — налаштування.
+# Усі параметри й значення за замовчуванням: opticalflow/config.py
+
+[camera]
+width = 640
+height = 480
+fps = 30
+# OV5647-72: ~60° по горизонталі (72° — діагональ). IMX219-120: ~100°.
+# Точне значення дає калібрування → focal_px.
+sensor_hfov_deg = 60.0
+focal_px = 0.0          # після калібрування впишіть сюди
+rotation = 0            # 0/90/180/270: верх кадру має дивитись на ніс дрона
+flip = false
+exposure_us = 3000      # 0 = автоматично
+
+[tracker]
+work_width = 320
+work_height = 240
+min_quality = 0.08
+max_shift_frac = 0.2
+max_yaw_deg = 60.0
+
+[nav]
+attitude_sign_pitch = 1.0   # з калібрування
+attitude_sign_roll = -1.0   # з калібрування
+attitude_offset_s = 0.01   # з калібрування
+min_height_m = 1.0
+max_height_m = 600.0
+height_source = "fc"        # "fc" — барометр FC, "fixed" — стала (стенд)
+fixed_height_m = 2.0
+lost_timeout_s = 0.5
+coast_max_s = 5.0          # продовжувати позицію за швидкістю при втраті трекінгу
+
+[gps]
+enabled = true
+protocol = "msp"            # "msp": той самий UART, що й [msp]; "nmea": окремий порт нижче
+port = "/dev/ttyUSB0"       # лише для "nmea"
+baudrate = 115200
+rate_hz = 10.0
+home_lat = 50.0
+home_lon = 30.0
+home_alt_m = 150.0
+
+[msp]
+enabled = true
+port = "/dev/serial0"       # GPIO14/15 → UART польотного контролера з MSP
+max_age_s = 0.3
+
+[log]
+csv_path = ""               # напр. "/home/pi/flight.csv"
+status_hz = 1.0
