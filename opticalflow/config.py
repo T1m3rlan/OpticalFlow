@@ -39,7 +39,7 @@ class TrackerConfig:
     # Новий опорний кадр, коли зсув перевищив цю частку ширини кадру.
     max_shift_frac: float = 0.2
     # …або курс змінився більше ніж на стільки градусів.
-    max_yaw_deg: float = 30.0
+    max_yaw_deg: float = 60.0
 
 
 @dataclass
@@ -48,8 +48,9 @@ class NavConfig:
     # Крен Betaflight «праве крило вниз» > 0 → камера дивиться ліворуч → −1.
     attitude_sign_roll: float = -1.0
     attitude_sign_pitch: float = 1.0
-    # Затримка телеметрії FC відносно кадру, с.
-    attitude_delay_s: float = 0.02
+    # Кути беруться на момент «мітка кадру + offset», с (дає calibrate).
+    # Додатне: кадр відображає момент після мітки, а кути з FC приходять із запізненням.
+    attitude_offset_s: float = 0.01
     # Діапазон висот, у якому оцінці можна вірити, м.
     min_height_m: float = 1.0
     max_height_m: float = 600.0

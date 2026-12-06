@@ -33,11 +33,16 @@ class Pipeline:
         self.nav = Navigator(nc, tc.min_quality)
 
     def process(self, gray, t: float, att: Attitude | None,
-                height_m: float | None) -> tuple[NavState, TrackResult]:
+                height_m: float | None) -> tuple[NavState, TrackResult | None]:
+        if att is None:
+            # Без кутів кадр не вирівняти: вимірів немає, а після повернення
+            # телеметрії починаємо з нового опорного кадру.
+            self.tracker.reset()
+            return self.nav.update(t, 0.0, 0.0, 0.0, height_m, attitude_ok=False), None
         r = self.tracker.update(gray, att)
         if r.keyframe:
             self.nav.on_keyframe(self.tracker.keyframe_yaw)
-        state = self.nav.update(t, r.ux, r.uy, r.quality, height_m, att is not None)
+        state = self.nav.update(t, r.ux, r.uy, r.quality, height_m)
         if not state.measured or self.tracker.needs_new_keyframe(r):
             # Позиція збережена за останнім вдалим виміром — переходимо на новий опорний.
             self.tracker.set_keyframe(gray, att)
@@ -89,7 +94,7 @@ def run(cfg: Config, bench: bool, video: str | None) -> None:
             except EOFError:
                 break
             if link:
-                att = link.attitude_at(t - cfg.nav.attitude_delay_s, cfg.msp.max_age_s)
+                att = link.attitude_at(t + cfg.nav.attitude_offset_s, cfg.msp.max_age_s)
                 height = (link.altitude(t, cfg.msp.max_age_s) if cfg.nav.height_source == "fc"
                           else cfg.nav.fixed_height_m)
             else:
@@ -102,7 +107,8 @@ def run(cfg: Config, bench: bool, video: str | None) -> None:
                 gps.send(s.north, s.east, s.height_m, s.v_north, s.v_east, s.valid, s.quality)
                 next_gps = t + 1.0 / cfg.gps.rate_hz
             if writer:
-                writer.writerow([f"{t:.4f}", f"{r.ux:.5f}", f"{r.uy:.5f}", f"{r.quality:.3f}",
+                ux, uy = (r.ux, r.uy) if r else (0.0, 0.0)
+                writer.writerow([f"{t:.4f}", f"{ux:.5f}", f"{uy:.5f}", f"{s.quality:.3f}",
                                  *(f"{v:.2f}" for v in ((att.roll_deg, att.pitch_deg, att.yaw_deg) if att else (0, 0, 0))),
                                  f"{s.height_m:.2f}", f"{s.north:.3f}", f"{s.east:.3f}",
                                  f"{s.v_north:.3f}", f"{s.v_east:.3f}", int(s.valid), s.keyframes])

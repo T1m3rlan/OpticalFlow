@@ -28,7 +28,8 @@ class TrackResult:
     ux: float        # зсув вмісту праворуч відносно опорного, у тангенсах кута (px / f)
     uy: float        # зсув вмісту донизу, px / f
     quality: float   # 0..1, висота піку кореляції
-    keyframe: bool   # цей кадр щойно став опорним (зсув нульовий)
+    keyframe: bool   # опорного кадру не було — цей кадр став опорним (зсув нульовий)
+    dyaw: float = 0.0  # зміна курсу відносно опорного кадру, градуси
 
 
 class KeyframeTracker:
@@ -37,7 +38,7 @@ class KeyframeTracker:
                  rotation: int = 0, flip: bool = False,
                  sign_roll: float = -1.0, sign_pitch: float = 1.0,
                  min_quality: float = 0.08, max_shift_frac: float = 0.2,
-                 max_yaw_deg: float = 30.0):
+                 max_yaw_deg: float = 60.0):
         in_w, in_h = input_size
         if abs(in_w / in_h - work_width / work_height) > 0.02:
             raise ValueError("Пропорції робочого розміру мають збігатися з кадром камери")
@@ -81,18 +82,22 @@ class KeyframeTracker:
         self._key = self._prepare(gray, att)
 
     def update(self, gray: np.ndarray, att) -> TrackResult:
-        yaw = att.yaw_deg if att is not None else 0.0
-        if self._key is None or abs(wrap180(yaw - self.keyframe_yaw)) > self.max_yaw_deg:
+        """Зсув відносно опорного. Зміну курсу компенсує вирівнювання, тож кадр
+        спершу вимірюється, а вже потім (needs_new_keyframe) стає опорним."""
+        if self._key is None:
             self.set_keyframe(gray, att)
             return TrackResult(0.0, 0.0, 1.0, True)
+        yaw = att.yaw_deg if att is not None else 0.0
         dx, dy, quality = phase_correlate(self._key, self._prepare(gray, att))
-        return TrackResult(dx / self.focal, dy / self.focal, quality, False)
+        return TrackResult(dx / self.focal, dy / self.focal, quality, False,
+                           wrap180(yaw - self.keyframe_yaw))
 
     def needs_new_keyframe(self, r: TrackResult) -> bool:
         if r.keyframe:
             return False
         frac = max(abs(r.ux) * self.focal / self.size[0], abs(r.uy) * self.focal / self.size[1])
-        return r.quality < self.min_quality or frac > self.max_shift_frac
+        return (r.quality < self.min_quality or frac > self.max_shift_frac
+                or abs(r.dyaw) > self.max_yaw_deg)
 
 
 def phase_correlate(key_spec: np.ndarray, cur_spec: np.ndarray) -> tuple[float, float, float]:

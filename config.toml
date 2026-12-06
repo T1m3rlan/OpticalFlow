@@ -18,12 +18,12 @@ work_width = 320
 work_height = 240
 min_quality = 0.08
 max_shift_frac = 0.2
-max_yaw_deg = 30.0
+max_yaw_deg = 60.0
 
 [nav]
 attitude_sign_pitch = 1.0   # з калібрування
 attitude_sign_roll = -1.0   # з калібрування
-attitude_delay_s = 0.02
+attitude_offset_s = 0.01   # з калібрування
 min_height_m = 1.0
 max_height_m = 600.0
 height_source = "fc"        # "fc" — барометр FC, "fixed" — стала (стенд)

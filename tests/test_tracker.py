@@ -97,11 +97,18 @@ def test_attitude_is_compensated(roll, pitch, yaw):
     assert r.quality > 0.2
 
 
-def test_large_yaw_change_takes_new_keyframe(texture):
-    tr = tracker(max_yaw_deg=30)
-    tr.update(texture, LEVEL)
-    assert tr.update(texture, Attitude(0, 0, 40.0)).keyframe
-    assert tr.keyframe_yaw == 40.0
+def test_large_yaw_change_is_measured_then_needs_new_keyframe():
+    from conftest import make_texture
+
+    world = make_texture(1600, 1600, seed=1)
+    f, w, h = 300.0, 320, 240
+    tr = KeyframeTracker(f, (w, h), 320, 240, max_yaw_deg=30)
+    args = dict(px_per_m=20.0, origin=(800, 800))
+    tr.update(render(world, f, w, h, 0, 0, 20.0, **args), LEVEL)
+    r = tr.update(render(world, f, w, h, 0, 0, 20.0, yaw_deg=35.0, **args), Attitude(0, 0, 35.0))
+    assert not r.keyframe and r.dyaw == 35.0
+    assert abs(r.ux) * 20 < 0.03 and abs(r.uy) * 20 < 0.03   # вимір ще правильний
+    assert tr.needs_new_keyframe(r)
 
 
 def test_needs_new_keyframe(texture):

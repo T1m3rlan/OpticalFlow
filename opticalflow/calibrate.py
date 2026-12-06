@@ -7,7 +7,8 @@ f·tan(Δкута). Порівнявши зсув у пікселях зі зм�
 Як робити: FC підключений до Pi по USB, дрон у руках, камера дивиться на
 далеку текстуровану сцену (земля з балкона, поле, з висоти ≥ 3 м).
 Плавно нахиляйте дрон уперед-назад і вліво-вправо на 5–15°, обертаючи
-навколо самої камери, без зсуву і без повороту по курсу. 20–30 секунд.
+навколо самої камери, без зсуву і без повороту по курсу. 20–30 секунд,
+швидко (десятки градусів за секунду) — так точніше визначається затримка кутів.
 
   python3 -m opticalflow.calibrate -c config.toml
 """
@@ -35,24 +36,27 @@ def fit(samples: list[tuple[float, float]]) -> tuple[float, float] | None:
 
 
 def collect(tracker: KeyframeTracker, frames, min_quality: float):
-    """Пари (tan Δкута, зсув) для тангажу і крену. frames — (кадр, Attitude)."""
-    key_att = None
-    pitch_s: list[tuple[float, float]] = []
-    roll_s: list[tuple[float, float]] = []
-    for gray, att in frames:
+    """frames: (кадр, {зсув_часу: Attitude}). Повертає {зсув: (пари тангажу, пари крену)},
+    де пара — (tan Δкута, зсув кадру)."""
+    key: dict | None = None
+    out: dict[float, tuple[list, list]] = {}
+    for gray, atts in frames:
         r = tracker.update(gray, None)   # без вирівнювання: міряємо «сирий» зсув
-        if r.keyframe or key_att is None:
-            key_att = att
+        if r.keyframe or key is None:
+            key = atts
             continue
-        same_yaw = abs(att.yaw_deg - key_att.yaw_deg) < 3
+        ref = next(iter(atts))
+        same_yaw = abs(atts[ref].yaw_deg - key[ref].yaw_deg) < 3
         if r.quality >= min_quality and same_yaw:
-            # Чисте обертання: uy = (f/f_ном)·tan(s_p·Δpitch), ux = −(f/f_ном)·tan(s_r·Δroll).
-            pitch_s.append((math.tan(math.radians(att.pitch_deg - key_att.pitch_deg)), r.uy))
-            roll_s.append((math.tan(math.radians(att.roll_deg - key_att.roll_deg)), r.ux))
+            for d, att in atts.items():
+                pitch_s, roll_s = out.setdefault(d, ([], []))
+                # Чисте обертання: uy = (f/f_ном)·tan(s_p·Δpitch), ux = −(f/f_ном)·tan(s_r·Δroll).
+                pitch_s.append((math.tan(math.radians(att.pitch_deg - key[d].pitch_deg)), r.uy))
+                roll_s.append((math.tan(math.radians(att.roll_deg - key[d].roll_deg)), r.ux))
         if tracker.needs_new_keyframe(r) or not same_yaw:
             tracker.set_keyframe(gray, None)
-            key_att = att
-    return pitch_s, roll_s
+            key = atts
+    return out
 
 
 def estimate(pitch_s, roll_s, f_nominal: float):
@@ -63,6 +67,19 @@ def estimate(pitch_s, roll_s, f_nominal: float):
     kp, kr = fp[0], fr[0]
     focal = (abs(kp) + abs(kr)) / 2 * f_nominal
     return focal, (1.0 if kp > 0 else -1.0), (-1.0 if kr > 0 else 1.0), fp, fr
+
+
+def best_offset(samples: dict, f_nominal: float):
+    """Зсув часу кутів з найкращою відповідністю (макс. найгіршого r²) і результат для нього."""
+    best = None
+    for d, (pitch_s, roll_s) in samples.items():
+        res = estimate(pitch_s, roll_s, f_nominal)
+        if res and (best is None or min(res[3][1], res[4][1]) > min(best[1][3][1], best[1][4][1])):
+            best = (d, res)
+    return best
+
+
+OFFSETS = [round(-0.03 + 0.005 * i, 3) for i in range(23)]   # −30…+80 мс
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -91,22 +108,24 @@ def main(argv: list[str] | None = None) -> None:
         t_end = time.monotonic() + args.seconds
         while time.monotonic() < t_end:
             gray, t = cam.read()
-            att = link.attitude_at(t - cfg.nav.attitude_delay_s, cfg.msp.max_age_s)
-            if att is not None:
-                yield gray, att
+            atts = {d: link.attitude_at(t + d, cfg.msp.max_age_s) for d in OFFSETS}
+            if all(a is not None for a in atts.values()):
+                yield gray, atts
 
     print(f"Нахиляйте дрон {args.seconds:.0f} с…")
     try:
-        pitch_s, roll_s = collect(tracker, frames(), tc.min_quality)
+        samples = collect(tracker, frames(), tc.min_quality)
     finally:
         cam.close()
         link.stop()
 
-    result = estimate(pitch_s, roll_s, f_nominal)
-    if result is None:
+    best = best_offset(samples, f_nominal)
+    if best is None:
         print("Замало даних: нахиляйте сильніше і довше, перевірте текстуру сцени.")
         return
-    focal, sign_p, sign_r, (kp, r2p), (kr, r2r) = result
+    offset, (focal, sign_p, sign_r, (kp, r2p), (kr, r2r)) = best
+    if offset in (OFFSETS[0], OFFSETS[-1]):
+        print("УВАГА: зсув часу на межі діапазону — перевірте зв'язок з FC.")
     print(f"\nТангаж: масштаб {abs(kp):.3f}, r² = {r2p:.2f}")
     print(f"Крен:   масштаб {abs(kr):.3f}, r² = {r2r:.2f}")
     if min(r2p, r2r) < 0.9:
@@ -115,7 +134,8 @@ def main(argv: list[str] | None = None) -> None:
         print("УВАГА: фокусні по осях різняться > 10% — перевірте rotation камери.")
     print("\nДопишіть у config.toml:")
     print(f"[camera]\nfocal_px = {focal:.1f}\n")
-    print(f"[nav]\nattitude_sign_pitch = {sign_p:.1f}\nattitude_sign_roll = {sign_r:.1f}")
+    print(f"[nav]\nattitude_sign_pitch = {sign_p:.1f}\nattitude_sign_roll = {sign_r:.1f}\n"
+          f"attitude_offset_s = {offset:.3f}")
 
 
 if __name__ == "__main__":
