@@ -66,3 +66,32 @@ def test_ground_mode_before_takeoff():
     # Злетіли, потім опустились нижче мінімуму без вимірів — фікс зникає.
     n.update(3.0, 0, 0, 0.9, 5.0)
     assert not n.update(4.0, 0, 0, 0.0, 0.5).valid
+
+
+def test_coasting_continues_position_without_fix():
+    n = nav(lost_timeout_s=0.5, coast_max_s=2.0, velocity_tau_s=0.0)
+    n.on_keyframe(0.0)
+    n.update(0.0, 0, 0, 0.9, 10.0)
+    n.update(1.0, 0.0, 1.0, 0.9, 10.0)          # 10 м/с на північ
+    s = n.update(1.5, 0, 0, 0.0, 10.0)           # трекінг зник
+    assert s.north == pytest.approx(15.0)
+    s = n.update(2.5, 0, 0, 0.0, 10.0)
+    assert s.north == pytest.approx(25.0) and not s.valid
+    s = n.update(3.5, 0, 0, 0.0, 10.0)           # понад coast_max_s — стоїмо
+    assert s.north == pytest.approx(25.0)
+    # Трекінг повернувся: облік від продовженої позиції.
+    n.on_keyframe(0.0)
+    s = n.update(3.6, 0.0, 0.1, 0.9, 10.0)
+    assert s.north == pytest.approx(26.0) and s.valid
+
+
+def test_no_coasting_when_disabled_or_on_ground():
+    n = nav(coast_max_s=0.0, velocity_tau_s=0.0)
+    n.on_keyframe(0.0)
+    n.update(0.0, 0, 0, 0.9, 10.0)
+    n.update(1.0, 0.0, 1.0, 0.9, 10.0)
+    assert n.update(1.5, 0, 0, 0.0, 10.0).north == pytest.approx(10.0)
+    g = nav()
+    g.on_keyframe(0.0)
+    assert g.update(1.0, 0, 0, 0.0, 0.05).north == 0.0
+    assert g.update(2.0, 0, 0, 0.0, 0.05).north == 0.0

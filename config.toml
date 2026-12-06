@@ -29,6 +29,7 @@ max_height_m = 600.0
 height_source = "fc"        # "fc" — барометр FC, "fixed" — стала (стенд)
 fixed_height_m = 2.0
 lost_timeout_s = 0.5
+coast_max_s = 5.0          # продовжувати позицію за швидкістю при втраті трекінгу
 
 [gps]
 enabled = true

@@ -54,7 +54,7 @@ def test_low_altitude_fast_flight():
 
 
 def test_telemetry_dropout_does_not_corrupt_position():
-    """Кути пропали на 10 кадрів посеред польоту — після повернення позиція не стрибає."""
+    """Кути пропали на 10 кадрів посеред польоту — хибних вимірів немає, позиція не стрибає."""
     world = make_texture(3000, 1400, seed=5)
     pipe = Pipeline(Config(), F, (W, H))
     n = 120
@@ -66,8 +66,8 @@ def test_telemetry_dropout_does_not_corrupt_position():
         s, _ = pipe.process(frame, i / 30, att, 20.0)
         if 50 <= i < 60:
             assert not s.measured
-    # Під час пропуску рух (2 м) втрачено — і тільки він.
-    assert s.north == pytest.approx(0.2 * (n - 1) - 2.0, abs=0.3)
+    # Пропуск (2 м руху) заповнено продовженням за швидкістю, позиція не стрибнула.
+    assert s.north == pytest.approx(0.2 * (n - 1), abs=0.5)
 
 
 def test_hover_with_yaw_spin_and_takeoff_flight_scenario():
@@ -97,3 +97,30 @@ def test_hover_with_yaw_spin_and_takeoff_flight_scenario():
     assert s.valid
     assert s.north == pytest.approx(200.0, abs=1.5)
     assert abs(s.east) < 1.5
+
+
+def test_flight_over_water_gap_is_bridged_by_coasting():
+    """Проліт над «водою» (однорідна смуга 60 м) на 15 м/с: позицію продовжує швидкість."""
+    height, speed = 20.0, 15.0
+    pxm = F / height
+    world = make_texture(int(260 * pxm), 600, seed=8)
+    origin = (300, world.shape[0] - 200)
+    # Смуга «води» між 100 і 160 м на північ.
+    y_top, y_bot = origin[1] - int(160 * pxm), origin[1] - int(100 * pxm)
+    world[y_top:y_bot, :] = 120
+    results = {}
+    for coast in (0.0, 5.0):
+        cfg = Config()
+        cfg.nav.coast_max_s = coast
+        pipe = Pipeline(cfg, F, (W, H))
+        n = int(240 / speed * 30)
+        lost = 0
+        for i in range(n):
+            north = 240.0 * i / (n - 1)
+            frame = render(world, F, W, H, north, 0.0, height, 0.0, -8.0, 0.0, pxm, origin)
+            s, _ = pipe.process(frame, i / 30, Attitude(0.0, -8.0, 0.0), height)
+            lost += not s.valid
+        results[coast] = (s.north, lost)
+    assert results[5.0][1] > 30                       # фікс справді пропадав
+    assert abs(results[0.0][0] - 240.0) > 25           # без продовження губимо прогалину
+    assert results[5.0][0] == pytest.approx(240.0, abs=3.0)

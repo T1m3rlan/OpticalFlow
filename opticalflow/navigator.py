@@ -50,6 +50,8 @@ class Navigator:
         self._last_good_t: float | None = None
         self._prev: tuple[float, float, float] | None = None   # (t, north, east)
         self.airborne = False   # висота хоч раз була в робочому діапазоні
+        self._last_t: float | None = None
+        self._coast_v = (0.0, 0.0)   # остання виміряна швидкість (північ, схід)
 
     def height_ok(self, h: float | None) -> bool:
         return h is not None and self.cfg.min_height_m <= h <= self.cfg.max_height_m
@@ -72,16 +74,26 @@ class Navigator:
             # Ще не злітали: дрон стоїть на місці. Даємо фікс, щоб FC дозволив армінг
             # і запам'ятав «дім»; позиція не змінюється.
             s.v_north = s.v_east = 0.0
+            self._coast_v = (0.0, 0.0)
             self._last_good_t = t
         elif s.measured:
             dn, de = body_to_world(uy * height_m, -ux * height_m, self._key_yaw)
             s.north, s.east = self._key_n + dn, self._key_e + de
             self._update_velocity(t)
+            self._coast_v = (s.v_north, s.v_east)
             self._last_good_t = t
+        elif (self.airborne and self._last_good_t is not None and self._last_t is not None
+              and t - self._last_good_t <= self.cfg.coast_max_s):
+            # Трекінг втрачено в польоті: продовжуємо позицію за останньою швидкістю.
+            # Наступний опорний кадр отримає цю позицію, тож облік піде від неї.
+            dt = t - self._last_t
+            s.north += self._coast_v[0] * dt
+            s.east += self._coast_v[1] * dt
         s.valid = self._last_good_t is not None and t - self._last_good_t <= self.cfg.lost_timeout_s
         if not s.valid:
             s.v_north = s.v_east = 0.0
             self._prev = None
+        self._last_t = t
         return s
 
     def _update_velocity(self, t: float) -> None:
