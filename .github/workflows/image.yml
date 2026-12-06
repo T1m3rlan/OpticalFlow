@@ -1,0 +1,44 @@
+name: Образ для Pi Zero 2 W
+
+on:
+  workflow_dispatch:
+    inputs:
+      camera:
+        description: "Камера: ov5647 | imx219 | auto"
+        default: ov5647
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  image:
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        camera: ${{ github.event_name == 'workflow_dispatch' && fromJSON(format('["{0}"]', inputs.camera)) || fromJSON('["ov5647","imx219"]') }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Інструменти
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-user-static binfmt-support parted e2fsprogs rsync xz-utils
+      - name: Тести
+        run: |
+          sudo apt-get install -y python3-numpy python3-opencv python3-serial python3-pytest
+          python3 -m pytest -q
+      - name: Збирання образу
+        run: sudo CAMERA=${{ matrix.camera }} ./image/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: opticalflow-${{ matrix.camera }}
+          path: image/opticalflow-${{ matrix.camera }}.img.xz*
+          compression-level: 0
+      - name: Реліз (для тегу v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes "Образи microSD для Pi Zero 2 W"
+          gh release upload "$GITHUB_REF_NAME" image/opticalflow-${{ matrix.camera }}.img.xz* --clobber

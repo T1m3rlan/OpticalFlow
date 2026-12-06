@@ -97,6 +97,10 @@ class FakeFC:
                     self.tx += response(cmd, struct.pack("<3h", 52, -31, 271))
                 elif cmd == MSP_ALTITUDE:
                     self.tx += response(cmd, struct.pack("<ih", 4321, 0))
+                elif cmd == 2:   # MSP_FC_VARIANT
+                    self.tx += response(cmd, b"BTFL")
+                elif cmd == 3:   # MSP_FC_VERSION
+                    self.tx += response(cmd, bytes([2025, 12, 0][i] % 256 for i in range(3)))
             elif self.rx[:3] == b"$X<" and len(self.rx) >= 9:
                 flag, cmd, size = struct.unpack_from("<BHH", self.rx, 3)
                 if len(self.rx) < 9 + size:
@@ -142,3 +146,30 @@ def test_msp_link_polls_and_sends_gps(monkeypatch):
         assert fc.gps_frames == [(MSP2_SENSOR_GPS, b"\xAA" * 52)]
     finally:
         link.stop()
+
+
+def test_check_fc_reports_ok(monkeypatch, capsys):
+    import serial
+
+    from opticalflow.check import check_fc
+    from opticalflow.config import Config
+
+    monkeypatch.setattr(serial, "Serial", lambda *a, **k: FakeFC())
+    assert check_fc(Config())
+    out = capsys.readouterr().out
+    assert "BTFL" in out and "43.21 м" in out and "крен 5.2°" in out
+
+
+def test_check_fc_reports_silent_fc(monkeypatch, capsys):
+    import serial
+
+    from opticalflow.check import check_fc
+    from opticalflow.config import Config
+
+    class Silent(FakeFC):
+        def write(self, data):
+            pass
+
+    monkeypatch.setattr(serial, "Serial", lambda *a, **k: Silent())
+    assert not check_fc(Config())
+    assert "не відповідає" in capsys.readouterr().out

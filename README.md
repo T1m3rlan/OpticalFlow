@@ -99,11 +99,63 @@ GND        (pin 6)  ────────── GND
 
 ## Встановлення на Pi
 
-Raspberry Pi OS Lite (64-bit, Bookworm або новіша):
+Два шляхи: записати готовий образ (найпростіше) або встановити на чисту систему.
+
+### Варіант А: готовий образ
+
+Образ — це Raspberry Pi OS Lite (64-bit) з уже встановленою програмою, UART і
+камерою. Його збирає GitHub Actions (`.github/workflows/image.yml`):
+
+- **Actions → «Образ для Pi Zero 2 W» → Run workflow**, вибрати камеру
+  (`ov5647` для OV5647-72 / OV5647-120 / Waveshare 130°, `imx219` для IMX219-120,
+  `auto` для оригінальних модулів). Через ~20–30 хв файл `opticalflow-<камера>.img.xz`
+  з'явиться в артефактах запуску;
+- або тег `v*` (`git tag v0.1 && git push origin v0.1`) — тоді обидва образи
+  (ov5647 та imx219) з'являться в Releases.
+
+Запис на microSD: **Raspberry Pi Imager → Choose OS → Use custom** → вибрати
+`.img.xz`. Обов'язково відкрийте **Edit settings** (налаштування ОС): ім'я
+користувача й пароль, Wi‑Fi, увімкнути SSH. Без цього Pi не створить користувача.
+
+Програма лежить у `/opt/opticalflow`, служба працює від системного користувача
+`opticalflow`. Після першого завантаження:
 
 ```bash
-git clone <адреса цього репозиторію> ~/OpticalFlow
+ssh <користувач>@<hostname>.local
 ```
+
+```bash
+cd /opt/opticalflow && python3 -m opticalflow.check
+```
+
+Налаштування — `sudo nano /opt/opticalflow/config.toml`.
+
+Зібрати образ локально (Linux, root):
+
+```bash
+sudo apt-get install -y qemu-user-static binfmt-support parted e2fsprogs rsync xz-utils
+```
+
+```bash
+sudo CAMERA=ov5647 ./image/build.sh
+```
+
+### Варіант Б: на чисту систему
+
+1. Raspberry Pi Imager → **Raspberry Pi OS Lite (64-bit)**, у налаштуваннях ОС:
+   користувач, Wi‑Fi, SSH. Запишіть картку, вставте в Pi, зайдіть по SSH.
+2. Git і код. Репозиторій приватний — потрібен вхід у GitHub
+   (`gh auth login` або токен замість пароля при `git clone`):
+
+```bash
+sudo apt-get update && sudo apt-get install -y git
+```
+
+```bash
+git clone https://github.com/T1m3rlan/OpticalFlow.git ~/OpticalFlow
+```
+
+3. Встановлення (камера питається; без запитань — `sudo CAMERA=ov5647 ./install.sh`):
 
 ```bash
 cd ~/OpticalFlow && sudo ./install.sh
@@ -116,13 +168,24 @@ sudo reboot
 Скрипт ставить `python3-picamera2`, `python3-opencv`, `python3-numpy`, `python3-serial`,
 вмикає UART на GPIO14/15 без консолі (`dtoverlay=disable-bt`, щоб на пінах був
 повноцінний PL011) і встановлює службу `opticalflow` (поки вимкнену).
-Для клонів OV5647 / IMX219 скрипт пропонує прописати `dtoverlay=ov5647` або `imx219`.
+Для клонів OV5647 / IMX219 прописує `dtoverlay=ov5647` або `imx219`.
 
-Перевірка камери:
+### Перевірка
 
 ```bash
-rpicam-hello --list-cameras
+ls -l /dev/serial0
 ```
+
+має вказувати на `ttyAMA0`.
+
+```bash
+cd ~/OpticalFlow && python3 -m opticalflow.check
+```
+
+Перевіряє камеру (кадри, fps, яскравість) і FC (прошивка, кути, висота, частота
+опитування ≥ 50 Гц). FC має бути під'єднаний і живлений (від АКБ або USB FC —
+USB тільки для перевірки на столі), MSP на його UART увімкнено (див. нижче).
+Окремо: `--camera` або `--fc`.
 
 ## Налаштування Betaflight
 
@@ -271,6 +334,8 @@ python3 -m pytest
 | `gps_out.py` | дані «GPS»: MSP2_SENSOR_GPS або NMEA |
 | `calibrate.py` | фокусна відстань, знаки, зсув часу кутів |
 | `main.py` | головний цикл |
+| `check.py` | перевірка камери і зв'язку з FC після встановлення |
+| `image/build.sh` | готовий образ microSD (Raspberry Pi OS Lite + програма) |
 
 ## Далі
 

@@ -167,7 +167,7 @@ class MspLink(threading.Thread):
         self.join(timeout=1.0)
         self._ser.close()
 
-    def _request(self, cmd: int) -> bytes | None:
+    def request(self, cmd: int) -> bytes | None:
         self._ser.write(encode_request(cmd))
         deadline = time.monotonic() + self._timeout
         while time.monotonic() < deadline:
@@ -191,14 +191,14 @@ class MspLink(threading.Thread):
                 # Відповіді не чекаємо; підтвердження FC ($X>) парсер пропустить.
                 self._ser.write(encode_v2(MSP2_SENSOR_GPS, gps))
             t_req = now()
-            p = self._request(MSP_ATTITUDE)
+            p = self.request(MSP_ATTITUDE)
             if p is not None and len(p) >= 6:
                 # Мітка — середина запиту: так менше похибка від затримки обміну.
                 t = (t_req + now()) / 2
                 with self._lock:
                     self._history.add(t, decode_attitude(p))
             if i % self._slow_every == 0:
-                p = self._request(MSP_ALTITUDE)
+                p = self.request(MSP_ALTITUDE)
                 if p is not None and len(p) >= 4:
                     with self._lock:
                         self._alt = (now(), decode_altitude(p))
